@@ -1,538 +1,439 @@
 {$CLEO .cs}
-// ============================================================
-// Weapon Skill Changer v1.0.0 by Mysterdogg
-// GTA San Andreas US 1.0 | CLEO 4.4.4 | Sanny Builder 4.2.0
-//
-// Changes the skill level of the weapon the player is holding,
-// or of all skill weapons at once. Meant as a testing tool and
-// as a base for other mods.
-//
-// Default keys (on foot only, NumLock ON, editable in the INI):
-//   Num 9 = next tier    (POOR -> GANGSTER -> HITMAN -> POOR...)
-//   Num 3 = previous tier
-//   Num 6 = raise raw skill value by Step (default 50)
-//   Num 4 = lower raw skill value by Step
-//   Num 5 = show info for the current weapon
-//   Num 7 = set ALL weapon skills to 1000 (HITMAN)
-//   Num 1 = reset ALL weapon skills to 0 (POOR)
-//
-// Weapon skill stats (IDs 69 to 79):
-//   weapons 22..31 -> stats 69..78 (same order), 32 -> 75, 33 and 34 -> 79
-// Tiers only exist for weapons 22..32. Country Rifle and Sniper
-// Rifle (stat 79) only support raw values.
-//
-// GANGSTER and HITMAN thresholds are read from the game's weapon
-// data at runtime, so a modded weapon.dat is followed automatically.
-//
-// WARNING: this changes the real stats of the current game. If you
-// save after using it, the changes are saved too. Use a test save
-// or a backup copy of your save.
-//
-// Optional config file: CLEO\WeaponSkillChanger.ini
-// ============================================================
-
-Alloc($PLAYER_ACTOR, 3)
 Alloc($PLAYER_CHAR, 2)
+Alloc($PLAYER_ACTOR, 3)
 
-// ---------------- Memory addresses (US 1.0) ----------------
-const
-  // CWeaponInfo* __cdecl CWeaponInfo::GetWeaponInfo(eWeaponType type, uchar skill)
-  // skill: 0 = POOR, 1 = GANGSTER (std), 2 = HITMAN (pro)
-  ADDR_CWeaponInfo_GetWeaponInfo = 0x743C60
-  // int CWeaponInfo::m_nReqStatLevel (stat value required for that skill entry)
-  OFFS_CWeaponInfo_ReqStatLevel = 0x34
-end
-
-// ---------------- Game constants ----------------
-const
-  WEAPON_PISTOL = 22
-  WEAPON_TEC9 = 32
-  WEAPON_COUNTRY_RIFLE = 33
-  WEAPON_SNIPER = 34
-  STAT_PISTOL_SKILL = 69
-  STAT_MICRO_SMG_SKILL = 75   // shared by Micro SMG and Tec-9
-  STAT_SNIPER_SKILL = 79      // shared by Country Rifle and Sniper Rifle
-  STAT_OFFSET = 47            // weapons 22..31 -> stats 69..78
-  SKILL_MAX = 1000
-  NAME_STRIDE = 20            // bytes per entry in @Weapon_Names
-  TIER_STRIDE = 12            // bytes per entry in @Tier_Names
-end
-
-// 0@..6@  = hotkeys: next tier, prev tier, raise, lower, info, max all, reset all
-// 7@  = step              | 8@  = show feedback (0/1) | 9@  = modifier key (0 = none)
-// 10@ = current weapon    | 11@ = skill stat ID (-1 = no skill)
-// 12@ = stat value (float)| 13@ = stat value (int)
-// 14@ = GANGSTER threshold| 15@ = HITMAN threshold    | 16@ = current tier (0..2)
-// 17@ = temp              | 18@ = weapon name pointer | 19@ = tier name pointer
-// 21@ = key down flag     | 22@ = weapon has tiers    | 23@ = key being checked
-// 24@ = text time (ms)
-var
-  0@: Int
-  1@: Int
-  2@: Int
-  3@: Int
-  4@: Int
-  5@: Int
-  6@: Int
-  7@: Int
-  8@: Int
-  9@: Int
-  10@: Int
-  11@: Int
-  12@: Float
-  13@: Int
-  14@: Int
-  15@: Int
-  16@: Int
-  17@: Int
-  18@: Int
-  19@: Int
-  21@: Int
-  22@: Int
-  23@: Int
-  24@: Int
-end
-
-// This line keeps :Main away from offset 0 of the script
-// (Sanny Builder gives error 0084 if something jumps to offset 0).
-03A4: name_thread "WSKILL"
-
-// Defaults (Windows virtual-key codes)
-0@ = 0x69   // Num 9
-1@ = 0x63   // Num 3
-2@ = 0x66   // Num 6
-3@ = 0x64   // Num 4
-4@ = 0x65   // Num 5
-5@ = 0x67   // Num 7
-6@ = 0x61   // Num 1
+script_name "WSKILL"
+0@ = 105
+1@ = 99
+2@ = 102
+3@ = 100
+4@ = 101
+5@ = 103
+6@ = 97
 7@ = 50
 8@ = 1
 9@ = 0
 24@ = 2000
-gosub @Load_Ini
+gosub @WSKILL_1909
 
-:Main
+:WSKILL_95
 wait 0
 if and
   is_player_playing $PLAYER_CHAR
   not is_char_in_any_car $PLAYER_ACTOR
-goto_if_false @Main
-
-// Optional modifier key must be held
-if
+goto_if_false @WSKILL_95
+if 
   9@ > 0
-goto_if_false @Key_Next
-if
-  0AB0: is_key_pressed 9@
-goto_if_false @Main
+goto_if_false @WSKILL_154
+if 
+  is_key_pressed 9@
+goto_if_false @WSKILL_95
 
-:Key_Next
-23@ = 0@
-gosub @Is_Key_Down
-if
+:WSKILL_154
+set_lvar_int_to_lvar_int 23@ = 0@
+gosub @WSKILL_639
+if 
   21@ == 1
-goto_if_false @Key_Prev
-gosub @Next_Tier
-goto @Wait_Release
+goto_if_false @WSKILL_201
+gosub @WSKILL_689
+goto @WSKILL_612
 
-:Key_Prev
-23@ = 1@
-gosub @Is_Key_Down
-if
+:WSKILL_201
+set_lvar_int_to_lvar_int 23@ = 1@
+gosub @WSKILL_639
+if 
   21@ == 1
-goto_if_false @Key_Raise
-gosub @Prev_Tier
-goto @Wait_Release
+goto_if_false @WSKILL_248
+gosub @WSKILL_780
+goto @WSKILL_612
 
-:Key_Raise
-23@ = 2@
-gosub @Is_Key_Down
-if
+:WSKILL_248
+set_lvar_int_to_lvar_int 23@ = 2@
+gosub @WSKILL_639
+if 
   21@ == 1
-goto_if_false @Key_Lower
-gosub @Raise_Value
-goto @Wait_Release
+goto_if_false @WSKILL_295
+gosub @WSKILL_871
+goto @WSKILL_612
 
-:Key_Lower
-23@ = 3@
-gosub @Is_Key_Down
-if
+:WSKILL_295
+set_lvar_int_to_lvar_int 23@ = 3@
+gosub @WSKILL_639
+if 
   21@ == 1
-goto_if_false @Key_Info
-gosub @Lower_Value
-goto @Wait_Release
+goto_if_false @WSKILL_342
+gosub @WSKILL_920
+goto @WSKILL_612
 
-:Key_Info
-23@ = 4@
-gosub @Is_Key_Down
-if
+:WSKILL_342
+set_lvar_int_to_lvar_int 23@ = 4@
+gosub @WSKILL_639
+if 
   21@ == 1
-goto_if_false @Key_Max_All
-gosub @Show_Info
-goto @Wait_Release
+goto_if_false @WSKILL_389
+gosub @WSKILL_1560
+goto @WSKILL_612
 
-:Key_Max_All
-23@ = 5@
-gosub @Is_Key_Down
-if
+:WSKILL_389
+set_lvar_int_to_lvar_int 23@ = 5@
+gosub @WSKILL_639
+if 
   21@ == 1
-goto_if_false @Key_Reset_All
-13@ = SKILL_MAX
-gosub @Set_All_Skills
-if
+goto_if_false @WSKILL_507
+13@ = 1000
+gosub @WSKILL_1485
+if 
   8@ == 1
-goto_if_false @Wait_Release
+goto_if_false @WSKILL_612
 print_string_now "ALL WEAPON SKILLS: ~g~HITMAN~w~ (1000)" {time} 24@
-goto @Wait_Release
+goto @WSKILL_612
 
-:Key_Reset_All
-23@ = 6@
-gosub @Is_Key_Down
-if
+:WSKILL_507
+set_lvar_int_to_lvar_int 23@ = 6@
+gosub @WSKILL_639
+if 
   21@ == 1
-goto_if_false @Main
+goto_if_false @WSKILL_95
 13@ = 0
-gosub @Set_All_Skills
-if
+gosub @WSKILL_1485
+if 
   8@ == 1
-goto_if_false @Wait_Release
+goto_if_false @WSKILL_612
 print_string_now "ALL WEAPON SKILLS: ~r~POOR~w~ (0)" {time} 24@
 
-// Wait until the key is released (avoids repeating the change)
-:Wait_Release
+:WSKILL_612
 wait 0
-if
-  0AB0: is_key_pressed 23@
-goto_if_false @Main
-goto @Wait_Release
+if 
+  is_key_pressed 23@
+goto_if_false @WSKILL_95
+goto @WSKILL_612
 
-// ---------------- Subroutine: is key down ----------------
-// in: 23@ key code | out: 21@ = 1 if down (key 0 = disabled)
-:Is_Key_Down
+:WSKILL_639
 21@ = 0
-if
+if 
   23@ > 0
-goto_if_false @Is_Key_Down_End
-if
-  0AB0: is_key_pressed 23@
-goto_if_false @Is_Key_Down_End
+goto_if_false @WSKILL_687
+if 
+  is_key_pressed 23@
+goto_if_false @WSKILL_687
 21@ = 1
-:Is_Key_Down_End
-return
 
-// ---------------- Subroutines: actions ----------------
-:Next_Tier
-gosub @Read_Current
-if
+:WSKILL_687
+return 
+
+:WSKILL_689
+gosub @WSKILL_1037
+if 
   11@ >= 0
-goto_if_false @No_Skill
-if
+goto_if_false @WSKILL_1820
+if 
   22@ == 1
-goto_if_false @No_Tiers
+goto_if_false @WSKILL_1859
 16@ += 1
-if
+if 
   16@ > 2
-goto_if_false @Next_Tier_Apply
+goto_if_false @WSKILL_764
 16@ = 0
-:Next_Tier_Apply
-gosub @Apply_Tier
-gosub @Feedback
-return
 
-:Prev_Tier
-gosub @Read_Current
-if
+:WSKILL_764
+gosub @WSKILL_969
+gosub @WSKILL_1533
+return 
+
+:WSKILL_780
+gosub @WSKILL_1037
+if 
   11@ >= 0
-goto_if_false @No_Skill
-if
+goto_if_false @WSKILL_1820
+if 
   22@ == 1
-goto_if_false @No_Tiers
+goto_if_false @WSKILL_1859
 16@ -= 1
-if
+if 
   0 > 16@
-goto_if_false @Prev_Tier_Apply
+goto_if_false @WSKILL_855
 16@ = 2
-:Prev_Tier_Apply
-gosub @Apply_Tier
-gosub @Feedback
-return
 
-:Raise_Value
-gosub @Read_Current
-if
+:WSKILL_855
+gosub @WSKILL_969
+gosub @WSKILL_1533
+return 
+
+:WSKILL_871
+gosub @WSKILL_1037
+if 
   11@ >= 0
-goto_if_false @No_Skill
-13@ += 7@
-gosub @Write_Stat
-gosub @Feedback
-return
+goto_if_false @WSKILL_1820
+add_int_lvar_to_int_lvar 13@ += 7@
+gosub @WSKILL_1415
+gosub @WSKILL_1533
+return 
 
-:Lower_Value
-gosub @Read_Current
-if
+:WSKILL_920
+gosub @WSKILL_1037
+if 
   11@ >= 0
-goto_if_false @No_Skill
-13@ -= 7@
-gosub @Write_Stat
-gosub @Feedback
-return
+goto_if_false @WSKILL_1820
+sub_int_lvar_from_int_lvar 13@ -= 7@
+gosub @WSKILL_1415
+gosub @WSKILL_1533
+return 
 
-// POOR = 0, GANGSTER and HITMAN = exact threshold from weapon data
-:Apply_Tier
+:WSKILL_969
 13@ = 0
-if
+if 
   16@ == 1
-goto_if_false @Apply_Tier_2
-13@ = 14@
-:Apply_Tier_2
-if
-  16@ == 2
-goto_if_false @Apply_Tier_Write
-13@ = 15@
-:Apply_Tier_Write
-gosub @Write_Stat
-return
+goto_if_false @WSKILL_1002
+set_lvar_int_to_lvar_int 13@ = 14@
 
-// ---------------- Subroutine: read current weapon ----------------
-// out: 10@ weapon, 11@ stat ID (-1 if none), 12@/13@ value,
-//      22@ has tiers, 14@/15@ thresholds, 16@ tier
-:Read_Current
+:WSKILL_1002
+if 
+  16@ == 2
+goto_if_false @WSKILL_1028
+set_lvar_int_to_lvar_int 13@ = 15@
+
+:WSKILL_1028
+gosub @WSKILL_1415
+return 
+
+:WSKILL_1037
 10@ = get_current_char_weapon $PLAYER_ACTOR
 11@ = -1
 22@ = 0
 16@ = 0
 if and
-  10@ >= WEAPON_PISTOL
-  WEAPON_SNIPER >= 10@
-goto_if_false @Read_Current_End
+  10@ >= 22
+  34 >= 10@
+goto_if_false @WSKILL_1256
+set_lvar_int_to_lvar_int 11@ = 10@
+11@ += 47
+if 
+  10@ == 32
+goto_if_false @WSKILL_1131
+11@ = 75
 
-// Weapons 22..31 -> stats 69..78
-11@ = 10@
-11@ += STAT_OFFSET
-if
-  10@ == WEAPON_TEC9
-goto_if_false @Map_1
-11@ = STAT_MICRO_SMG_SKILL
-:Map_1
-if
-  10@ >= WEAPON_COUNTRY_RIFLE
-goto_if_false @Map_2
-11@ = STAT_SNIPER_SKILL
-:Map_2
-0653: get_float_stat 11@ store_to 12@
-13@ =# 12@
+:WSKILL_1131
+if 
+  10@ >= 33
+goto_if_false @WSKILL_1156
+11@ = 79
 
-// Country Rifle and Sniper Rifle have no tiers
-if
-  WEAPON_TEC9 >= 10@
-goto_if_false @Read_Current_End
+:WSKILL_1156
+12@ = get_float_stat 11@
+cset_lvar_int_to_lvar_float 13@ =# 12@
+if 
+  32 >= 10@
+goto_if_false @WSKILL_1256
 22@ = 1
-gosub @Read_Thresholds
-if
-  13@ >= 14@
-goto_if_false @Read_Current_End
+gosub @WSKILL_1258
+if 
+  is_int_lvar_greater_or_equal_to_int_lvar 13@ >= 14@
+goto_if_false @WSKILL_1256
 16@ = 1
-if
-  13@ >= 15@
-goto_if_false @Read_Current_End
+if 
+  is_int_lvar_greater_or_equal_to_int_lvar 13@ >= 15@
+goto_if_false @WSKILL_1256
 16@ = 2
-:Read_Current_End
-return
 
-// ---------------- Subroutine: read tier thresholds ----------------
-// in: 10@ weapon | out: 14@ GANGSTER, 15@ HITMAN
-// 0AA7 arguments are written last-to-first: (skill, weapon type)
-:Read_Thresholds
-0AA7: call_function ADDR_CWeaponInfo_GetWeaponInfo num_params 2 pop 2 1 10@ func_ret 17@
-17@ += OFFS_CWeaponInfo_ReqStatLevel
-0A8D: read_memory 17@ size 4 virtual_protect 0 store_to 14@
-0AA7: call_function ADDR_CWeaponInfo_GetWeaponInfo num_params 2 pop 2 2 10@ func_ret 17@
-17@ += OFFS_CWeaponInfo_ReqStatLevel
-0A8D: read_memory 17@ size 4 virtual_protect 0 store_to 15@
+:WSKILL_1256
+return 
 
-// Sanity guards in case the weapon data is unusual
+:WSKILL_1258
+call_function_return 7617632 {numArgs} 2 {pop} 2 {args} 1 {var_funcRet} 10@ 17@ 
+17@ += 52
+14@ = read_memory 17@ {size} 4 {vp} False
+call_function_return 7617632 {numArgs} 2 {pop} 2 {args} 2 {var_funcRet} 10@ 17@ 
+17@ += 52
+15@ = read_memory 17@ {size} 4 {vp} False
 if and
   15@ > 0
-  SKILL_MAX >= 15@
-goto_if_false @Fix_Hitman
-goto @Check_Gangster
-:Fix_Hitman
-15@ = SKILL_MAX
-:Check_Gangster
+  1000 >= 15@
+goto_if_false @WSKILL_1369
+goto @WSKILL_1377
+
+:WSKILL_1369
+15@ = 1000
+
+:WSKILL_1377
 if and
   14@ >= 0
-  15@ >= 14@
-goto_if_false @Fix_Gangster
-return
-:Fix_Gangster
-14@ = 15@
-return
+  is_int_lvar_greater_or_equal_to_int_lvar 15@ >= 14@
+goto_if_false @WSKILL_1405
+return 
 
-// ---------------- Subroutine: write stat ----------------
-// in: 11@ stat ID, 13@ value (clamped to 0..1000)
-:Write_Stat
-if
+:WSKILL_1405
+set_lvar_int_to_lvar_int 14@ = 15@
+return 
+
+:WSKILL_1415
+if 
   0 > 13@
-goto_if_false @Write_Stat_Max
+goto_if_false @WSKILL_1440
 13@ = 0
-:Write_Stat_Max
-if
-  13@ > SKILL_MAX
-goto_if_false @Write_Stat_Set
-13@ = SKILL_MAX
-:Write_Stat_Set
-12@ =# 13@
-062A: set_float_stat 11@ to 12@
-return
 
-// in: 13@ value | sets stats 69..79 (all skill weapons)
-:Set_All_Skills
-11@ = STAT_PISTOL_SKILL
-:Set_All_Loop
-gosub @Write_Stat
+:WSKILL_1440
+if 
+  13@ > 1000
+goto_if_false @WSKILL_1467
+13@ = 1000
+
+:WSKILL_1467
+cset_lvar_float_to_lvar_int 12@ =# 13@
+set_float_stat 11@ {value} 12@
+return 
+
+:WSKILL_1485
+11@ = 69
+
+:WSKILL_1492
+gosub @WSKILL_1415
 11@ += 1
-if
-  STAT_SNIPER_SKILL >= 11@
-goto_if_false @Set_All_End
-goto @Set_All_Loop
-:Set_All_End
-return
+if 
+  79 >= 11@
+goto_if_false @WSKILL_1531
+goto @WSKILL_1492
 
-// ---------------- Subroutines: on-screen text ----------------
-:Feedback
-if
+:WSKILL_1531
+return 
+
+:WSKILL_1533
+if 
   8@ == 1
-goto_if_false @Feedback_End
-gosub @Show_Info
-:Feedback_End
-return
+goto_if_false @WSKILL_1558
+gosub @WSKILL_1560
 
-:Show_Info
-gosub @Read_Current
-if
+:WSKILL_1558
+return 
+
+:WSKILL_1560
+gosub @WSKILL_1037
+if 
   11@ >= 0
-goto_if_false @No_Skill
-
-// Weapon name pointer = @Weapon_Names + (weapon - 22) * NAME_STRIDE
-0AC6: get_label_pointer @Weapon_Names store_to 18@
-17@ = 10@
-17@ -= WEAPON_PISTOL
-17@ *= NAME_STRIDE
-18@ += 17@
-
-if
+goto_if_false @WSKILL_1820
+18@ = get_label_pointer @WSKILL_2720
+set_lvar_int_to_lvar_int 17@ = 10@
+17@ -= 22
+17@ *= 20
+add_int_lvar_to_int_lvar 18@ += 17@
+if 
   22@ == 1
-goto_if_false @Show_Info_Raw
+goto_if_false @WSKILL_1768
+19@ = get_label_pointer @WSKILL_2980
+set_lvar_int_to_lvar_int 17@ = 16@
+17@ *= 12
+add_int_lvar_to_int_lvar 19@ += 17@
+print_formatted_now "~y~%s~w~ - SKILL: ~g~%s~w~ (%d/1000)~n~GANGSTER at %d, HITMAN at %d" {time} 24@ {args} 18@ 19@ 13@ 14@ 15@ 
+return 
 
-// Tier name pointer = @Tier_Names + tier * TIER_STRIDE
-0AC6: get_label_pointer @Tier_Names store_to 19@
-17@ = 16@
-17@ *= TIER_STRIDE
-19@ += 17@
-0AD1: print_formatted_now "~y~%s~w~ - SKILL: ~g~%s~w~ (%d/1000)~n~GANGSTER at %d, HITMAN at %d" {time} 24@ 18@ 19@ 13@ 14@ 15@
-return
+:WSKILL_1768
+print_formatted_now "~y~%s~w~ - SKILL: %d/1000 (no tiers)" {time} 24@ {args} 18@ 13@ 
+return 
 
-:Show_Info_Raw
-0AD1: print_formatted_now "~y~%s~w~ - SKILL: %d/1000 (no tiers)" {time} 24@ 18@ 13@
-return
-
-:No_Skill
+:WSKILL_1820
 print_string_now "THIS WEAPON HAS NO SKILL LEVEL" {time} 24@
-return
+return 
 
-:No_Tiers
+:WSKILL_1859
 print_string_now "THIS WEAPON HAS NO TIERS (RAW VALUE ONLY)" {time} 24@
-return
+return 
 
-// ---------------- Subroutine: load config ----------------
-// Any missing key keeps its default value.
-:Load_Ini
-if
-  0AF0: read_int_from_ini_file "cleo\WeaponSkillChanger.ini" "Keys" "NextTier" store_to 17@
-goto_if_false @Ini_1
-0@ = 17@
-:Ini_1
-if
-  0AF0: read_int_from_ini_file "cleo\WeaponSkillChanger.ini" "Keys" "PrevTier" store_to 17@
-goto_if_false @Ini_2
-1@ = 17@
-:Ini_2
-if
-  0AF0: read_int_from_ini_file "cleo\WeaponSkillChanger.ini" "Keys" "RaiseValue" store_to 17@
-goto_if_false @Ini_3
-2@ = 17@
-:Ini_3
-if
-  0AF0: read_int_from_ini_file "cleo\WeaponSkillChanger.ini" "Keys" "LowerValue" store_to 17@
-goto_if_false @Ini_4
-3@ = 17@
-:Ini_4
-if
-  0AF0: read_int_from_ini_file "cleo\WeaponSkillChanger.ini" "Keys" "ShowInfo" store_to 17@
-goto_if_false @Ini_5
-4@ = 17@
-:Ini_5
-if
-  0AF0: read_int_from_ini_file "cleo\WeaponSkillChanger.ini" "Keys" "MaxAll" store_to 17@
-goto_if_false @Ini_6
-5@ = 17@
-:Ini_6
-if
-  0AF0: read_int_from_ini_file "cleo\WeaponSkillChanger.ini" "Keys" "ResetAll" store_to 17@
-goto_if_false @Ini_7
-6@ = 17@
-:Ini_7
-if
-  0AF0: read_int_from_ini_file "cleo\WeaponSkillChanger.ini" "Keys" "Modifier" store_to 17@
-goto_if_false @Ini_8
-9@ = 17@
-:Ini_8
-if
-  0AF0: read_int_from_ini_file "cleo\WeaponSkillChanger.ini" "Settings" "Step" store_to 17@
-goto_if_false @Ini_9
-if
-  17@ > 0
-goto_if_false @Ini_9
-7@ = 17@
-:Ini_9
-if
-  0AF0: read_int_from_ini_file "cleo\WeaponSkillChanger.ini" "Settings" "ShowFeedback" store_to 17@
-goto_if_false @Ini_10
-8@ = 17@
-:Ini_10
-if
-  0AF0: read_int_from_ini_file "cleo\WeaponSkillChanger.ini" "Settings" "TextTime" store_to 17@
-goto_if_false @Ini_End
-if
-  17@ > 0
-goto_if_false @Ini_End
-24@ = 17@
-:Ini_End
-return
+:WSKILL_1909
+if 
+  17@ = read_int_from_ini_file "cleo\WeaponSkillChanger.ini" {section} "Keys" {key} "NextTier"
+goto_if_false @WSKILL_1978
+set_lvar_int_to_lvar_int 0@ = 17@
 
-// ---------------- Data (never executed) ----------------
-// Weapons 22..34, NAME_STRIDE (20) bytes each, zero-padded
-:Weapon_Names
+:WSKILL_1978
+if 
+  17@ = read_int_from_ini_file "cleo\WeaponSkillChanger.ini" {section} "Keys" {key} "PrevTier"
+goto_if_false @WSKILL_2047
+set_lvar_int_to_lvar_int 1@ = 17@
+
+:WSKILL_2047
+if 
+  17@ = read_int_from_ini_file "cleo\WeaponSkillChanger.ini" {section} "Keys" {key} "RaiseValue"
+goto_if_false @WSKILL_2118
+set_lvar_int_to_lvar_int 2@ = 17@
+
+:WSKILL_2118
+if 
+  17@ = read_int_from_ini_file "cleo\WeaponSkillChanger.ini" {section} "Keys" {key} "LowerValue"
+goto_if_false @WSKILL_2189
+set_lvar_int_to_lvar_int 3@ = 17@
+
+:WSKILL_2189
+if 
+  17@ = read_int_from_ini_file "cleo\WeaponSkillChanger.ini" {section} "Keys" {key} "ShowInfo"
+goto_if_false @WSKILL_2258
+set_lvar_int_to_lvar_int 4@ = 17@
+
+:WSKILL_2258
+if 
+  17@ = read_int_from_ini_file "cleo\WeaponSkillChanger.ini" {section} "Keys" {key} "MaxAll"
+goto_if_false @WSKILL_2325
+set_lvar_int_to_lvar_int 5@ = 17@
+
+:WSKILL_2325
+if 
+  17@ = read_int_from_ini_file "cleo\WeaponSkillChanger.ini" {section} "Keys" {key} "ResetAll"
+goto_if_false @WSKILL_2394
+set_lvar_int_to_lvar_int 6@ = 17@
+
+:WSKILL_2394
+if 
+  17@ = read_int_from_ini_file "cleo\WeaponSkillChanger.ini" {section} "Keys" {key} "Modifier"
+goto_if_false @WSKILL_2463
+set_lvar_int_to_lvar_int 9@ = 17@
+
+:WSKILL_2463
+if 
+  17@ = read_int_from_ini_file "cleo\WeaponSkillChanger.ini" {section} "Settings" {key} "Step"
+goto_if_false @WSKILL_2550
+if 
+  17@ > 0
+goto_if_false @WSKILL_2550
+set_lvar_int_to_lvar_int 7@ = 17@
+
+:WSKILL_2550
+if 
+  17@ = read_int_from_ini_file "cleo\WeaponSkillChanger.ini" {section} "Settings" {key} "ShowFeedback"
+goto_if_false @WSKILL_2627
+set_lvar_int_to_lvar_int 8@ = 17@
+
+:WSKILL_2627
+if 
+  17@ = read_int_from_ini_file "cleo\WeaponSkillChanger.ini" {section} "Settings" {key} "TextTime"
+goto_if_false @WSKILL_2718
+if 
+  17@ > 0
+goto_if_false @WSKILL_2718
+set_lvar_int_to_lvar_int 24@ = 17@
+
+:WSKILL_2718
+return 
+
+:WSKILL_2720
 hex
-  "Pistol" 00 00 00 00 00 00 00 00 00 00 00 00 00 00
-  "Silenced Pistol" 00 00 00 00 00
-  "Desert Eagle" 00 00 00 00 00 00 00 00
-  "Shotgun" 00 00 00 00 00 00 00 00 00 00 00 00 00
-  "Sawn-off Shotgun" 00 00 00 00
-  "Combat Shotgun" 00 00 00 00 00 00
-  "Micro SMG" 00 00 00 00 00 00 00 00 00 00 00
-  "SMG" 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
-  "AK-47" 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
-  "M4" 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
-  "Tec-9" 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
-  "Country Rifle" 00 00 00 00 00 00 00
-  "Sniper Rifle" 00 00 00 00 00 00 00 00
+ "Pistol" 00 00 00 00 00 00 00 00 00 00 00 00 00 00 53 69 6C
+ 65 6E 63 65 64 20 50 69 73 74 6F 6C 00 00 00 00
+ 00 44 65 73 65 72 74 20 45 61 67 6C 65 00 00 00
+ 00 00 00 00 00 53 68 6F 74 67 75 6E 00 00 00 00
+ 00 00 00 00 00 00 00 00 00 53 61 77 6E 2D 6F 66
+ 66 20 53 68 6F 74 67 75 6E 00 00 00 00 43 6F 6D
+ 62 61 74 20 53 68 6F 74 67 75 6E 00 00 00 00 00
+ 00 4D 69 63 72 6F 20 53 4D 47 00 00 00 00 00 00
+ 00 00 00 00 00 53 4D 47 00 00 00 00 00 00 00 00
+ 00 00 00 00 00 00 00 00 00 41 4B 2D 34 37 00 00
+ 00 00 00 00 00 00 00 00 00 00 00 00 00 4D 34 00
+ 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+ 00 54 65 63 2D 39 00 00 00 00 00 00 00 00 00 00
+ 00 00 00 00 00 43 6F 75 6E 74 72 79 20 52 69 66
+ 6C 65 00 00 00 00 00 00 00 53 6E 69 70 65 72 20
+ 52 69 66 6C 65 00(8)
 end
 
-// Tiers 0..2, TIER_STRIDE (12) bytes each, zero-padded
-:Tier_Names
+:WSKILL_2980
 hex
-  "POOR" 00 00 00 00 00 00 00 00
-  "GANGSTER" 00 00 00 00
-  "HITMAN" 00 00 00 00 00 00
+ "POOR" 00 00 00 00 00 00 00 00 47 41 4E 47 53 54 45 52 00
+ 00 00 00 48 49 54 4D 41 4E 00(6)
 end
